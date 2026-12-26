@@ -1,6 +1,8 @@
 #include "primitives.h"
 
 #include <cmath>
+#include <future>
+#include <vector>
 #include <iostream>
 #include <set>
 #include <stdexcept>
@@ -58,6 +60,32 @@ void point_set() {
     require(none.first == none.second, "k=0 must return an empty range");
     const auto all = points.nearest(query, 100);
     require(std::distance(all.first, all.second) == 3, "k>size must return all points");
+    auto first = points.begin();
+    auto second = points.begin();
+    require(first == second, "Repeated begin calls must refer to the same position");
+    const auto previous = first++;
+    require(previous == second && previous != first, "Postincrement or iterator copying failed");
+    ++second;
+    require(first == second, "Independent iterators diverged");
+
+    PointSet from_file("points.txt");
+    require(from_file.size() == 3 && from_file.contains(top), "File loading or deduplication failed");
+    const auto& shared = from_file;
+    std::vector<std::future<void>> readers;
+    for (int i = 0; i < 8; ++i) {
+        readers.push_back(std::async(std::launch::async, [&shared, origin, top, query, i] {
+            const auto nearby = shared.nearest(query, i % 4);
+            const auto rectangle = shared.range(Rect(origin, top));
+            require(std::distance(nearby.first, nearby.second) == i % 4,
+                    "Concurrent nearest query returned the wrong number of points");
+            require(std::distance(rectangle.first, rectangle.second) == 3,
+                    "Concurrent range query returned the wrong number of points");
+        }));
+    }
+    for (auto& reader : readers) {
+        reader.get();
+    }
+
     auto copy = points;
     copy.put(Point(-1, -1));
     require(points.size() == 3 && copy.size() == 4, "Copies must be independent");
